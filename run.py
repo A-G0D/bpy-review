@@ -20,6 +20,7 @@ from mathutils import Vector
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 scene_path, out, res, samples = argv[0], argv[1], int(argv[2]), int(argv[3])
+engine = argv[4] if len(argv) > 4 else "eevee"
 os.makedirs(out, exist_ok=True)
 t0 = time.time()
 
@@ -56,7 +57,8 @@ stats = {
 
 bpy.context.view_layer.update()  # matrix_world is stale until the depsgraph updates
 # Bounding box of all mesh objects in world space.
-corners = [o.matrix_world @ Vector(c) for o in mesh_objs for c in o.bound_box]
+# objects tagged noframe (floor, debris) do not drive review-camera framing
+corners = [o.matrix_world @ Vector(c) for o in mesh_objs if not o.get("noframe") for c in o.bound_box]
 if corners:
     mn = Vector((min(c.x for c in corners), min(c.y for c in corners), min(c.z for c in corners)))
     mx = Vector((max(c.x for c in corners), max(c.y for c in corners), max(c.z for c in corners)))
@@ -92,7 +94,12 @@ except (TypeError, ValueError):
 r.resolution_x = r.resolution_y = res
 r.resolution_percentage = 100
 r.image_settings.file_format = "PNG"
-if hasattr(scn, "eevee"):
+if engine == "cycles":
+    r.engine = "CYCLES"
+    scn.cycles.samples = min(samples, 64)
+    scn.cycles.use_denoising = True
+    scn.cycles.device = "CPU"
+elif hasattr(scn, "eevee"):
     scn.eevee.taa_render_samples = samples
 
 views = [Vector((1, -1, 0.7)), Vector((1, 0, 0.15)), Vector((0.0001, -0.0001, 1))]
@@ -101,9 +108,18 @@ for i, d in enumerate(views):
     if i == 0 and user_cams:
         scn.camera = user_cams[0]
     else:
-        cam.location = center + d.normalized() * dist
-        cam.rotation_euler = (center - cam.location).to_track_quat("-Z", "Y").to_euler()
-        scn.camera = cam
+        # tight fit: shrink distance until the framed bbox corners just fit (5% margin)
+        from bpy_extras.object_utils import world_to_camera_view
+        dd = dist
+        for _ in range(40):
+            cam.location = center + d.normalized() * dd
+            cam.rotation_euler = (center - cam.location).to_track_quat("-Z", "Y").to_euler()
+            scn.camera = cam
+            bpy.context.view_layer.update()
+            ext = max(max(abs(v.x - .5), abs(v.y - .5)) for v in (world_to_camera_view(scn, cam, c) for c in corners))
+            if ext > 0.475: dd *= 1.05
+            elif ext < 0.44: dd /= 1.03
+            else: break
     r.filepath = os.path.join(out, "view_%d.png" % i)
     bpy.ops.render.render(write_still=True)
 t2 = time.time()
@@ -126,6 +142,7 @@ def main():
     p.add_argument("--out", required=True)
     p.add_argument("--res", type=int, default=512)
     p.add_argument("--samples", type=int, default=16)
+    p.add_argument("--engine", choices=["eevee", "cycles"], default="eevee")
     p.add_argument("--timeout", type=int, default=120)
     a = p.parse_args()
 
@@ -143,7 +160,7 @@ def main():
 
     cmd = ["nice", "-n", "10", BLENDER, "-b", "--factory-startup",
            "--python-exit-code", "1", "--python", wrapper, "--",
-           scene, out, str(a.res), str(a.samples)]
+           scene, out, str(a.res), str(a.samples), a.engine]
     t0 = time.time()
     timed_out = False
     try:

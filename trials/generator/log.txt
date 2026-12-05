@@ -2,3 +2,9 @@ iter1: wall 1.9s; defects: too dark, grime/wear swamps paint colour, floor edge/
 iter2: wall 1.1s; fixed brightness/wear/floor; remaining: pixelated box textures, hazy brown cast, fins read weakly, cable thin; 161 obj/3916 verts; cumulative ~1 min
 iter3: wall 4.3s; fog blotch fixed, wear too heavy; 290 obj/5140 verts
 iter4: wall 3.5s; wear reduced, floor 4x3; remaining: orange speckle, dark view_1, small noise-tile floor; 290 obj/5140 verts; cumulative ~1 min
+iter5 wall 25s: PBR textures+debris+framing; defects: pale paint, vertical stripes, dim
+iter6 wall 10s: AO edge mask; framing fixed; defects: pale paint, texture streaks
+iter7 wall 11s: scale applied+Object coords; defects: pale paint
+iter8 wall 9s: ramp flip, no effect; defects: pale paint
+iter9 wall 11s: Standard view transform; defects: overexposed
+iter10 wall 12.5s eevee (render 6.9s) / cycles 84s (render 79.8s, 64spl denoise); defects: vertical stripe paint streaks, tread-plate steel (not scratched), edge wear invisible
