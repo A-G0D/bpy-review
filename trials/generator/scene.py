@@ -5,9 +5,9 @@ random.seed(3)
 TEX="/Users/me/cad-fast/assets/textures/"
 def img(N, name, f, cs, vec, ts):
     n = N.new("ShaderNodeTexImage"); n.image = bpy.data.images.load(TEX+name+"/"+f+".jpg", check_existing=True)
-    n.image.colorspace_settings.name = cs; n.projection = "BOX"; n.projection_blend = 0.25
+    n.image.colorspace_settings.name = cs; n.projection = "BOX"; n.projection_blend = 0.2
     L_.new(vec.outputs[0], n.inputs[0]); return n
-def pbr(name, scale, col=None, edge=None, rough_mul=1.0, metal=0.0, tex="rusty_metal", nstr=0.6, tint=(1,1,1,1)):
+def pbr(name, scale, col=None, edge=None, rough_mul=1.0, metal=0.0, tex="rusty_metal", nstr=0.6, tint=(1,1,1,1), oil_=False):
     global L_
     m = bpy.data.materials.new(name); m.use_nodes = True
     nt = m.node_tree; N = nt.nodes; L_ = L = nt.links; b = N["Principled BSDF"]
@@ -15,28 +15,40 @@ def pbr(name, scale, col=None, edge=None, rough_mul=1.0, metal=0.0, tex="rusty_m
     L.new(g_.outputs["Object"], mp.inputs[0])
     d = img(N, tex, "diff", "sRGB", mp, scale); r = img(N, tex, "rough", "Non-Color", mp, scale); nn = img(N, tex, "nor", "Non-Color", mp, scale)
     nm = N.new("ShaderNodeNormalMap"); nm.space = "WORLD"; nm.inputs["Strength"].default_value = nstr
-    L.new(nn.outputs["Color"], nm.inputs["Color"]); L.new(nm.outputs[0], b.inputs["Normal"])
+    L.new(nn.outputs["Color"], nm.inputs["Color"]); L.new(nm.outputs[0], b.inputs["Normal"]) if col is None else None
     if col is None:  # raw texture material
         tm = N.new("ShaderNodeMix"); tm.data_type = "RGBA"; tm.blend_type = "MULTIPLY"; tm.inputs[0].default_value = 1
         L.new(d.outputs["Color"], tm.inputs[6]); tm.inputs[7].default_value = tint; L.new(tm.outputs[2], b.inputs["Base Color"])
         rm = N.new("ShaderNodeMath"); rm.operation = "MULTIPLY"; rm.inputs[1].default_value = rough_mul
         L.new(r.outputs["Color"], rm.inputs[0]); L.new(rm.outputs[0], b.inputs["Roughness"]); b.inputs["Metallic"].default_value = metal
+        if oil_:  # oil stains painted into the shader: noise-masked, darker, glossy, soft edges
+            nz = N.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 0.7; nz.inputs["Detail"].default_value = 6; nz.inputs["Roughness"].default_value = 0.6
+            L.new(g_.outputs["Object"], nz.inputs["Vector"])
+            rp = N.new("ShaderNodeValToRGB"); rp.color_ramp.elements[0].position = 0.60; rp.color_ramp.elements[1].position = 0.68; L.new(nz.outputs["Fac"], rp.inputs[0])
+            c2 = N.new("ShaderNodeMix"); c2.data_type = "RGBA"; c2.inputs[7].default_value = (0.02,0.018,0.015,1); L.new(rp.outputs[0], c2.inputs[0]); L.new(tm.outputs[2], c2.inputs[6]); L.new(c2.outputs[2], b.inputs["Base Color"])
+            r2 = N.new("ShaderNodeMix"); r2.data_type = "FLOAT"; r2.inputs[3].default_value = 0.15; L.new(rp.outputs[0], r2.inputs[0]); L.new(rm.outputs[0], r2.inputs[2]); L.new(r2.outputs[0], b.inputs["Roughness"])
         return m
     # painted: solid colour modulated by texture grain; rust shows only on AO-detected edges
-    gr = N.new("ShaderNodeMix"); gr.data_type = "RGBA"; gr.blend_type = "MULTIPLY"; gr.inputs[0].default_value = 0.1
+    gr = N.new("ShaderNodeMix"); gr.data_type = "RGBA"; gr.blend_type = "MULTIPLY"; gr.inputs[0].default_value = 0.0
     gr.inputs[6].default_value = col; L.new(d.outputs["Color"], gr.inputs[7])
     ao = N.new("ShaderNodeAmbientOcclusion"); ao.inputs["Distance"].default_value = 0.03; ao.only_local = True; ao.inside = True
-    ra = N.new("ShaderNodeValToRGB"); ra.color_ramp.elements[0].position = 0.0; ra.color_ramp.elements[1].position = 1.0; ra.color_ramp.elements[0].color=(0,0,0,1); ra.color_ramp.elements[1].color=(1,1,1,1); ra.color_ramp.elements[0].position=0.0; ra.color_ramp.elements[1].position=0.9
+    ra = N.new("ShaderNodeValToRGB"); ra.color_ramp.elements[0].position = 0.0; ra.color_ramp.elements[1].position = 1.0; ra.color_ramp.elements[0].color=(1,1,1,1); ra.color_ramp.elements[1].color=(0,0,0,1); ra.color_ramp.elements[0].position=0.0; ra.color_ramp.elements[1].position=0.6
     L.new(ao.outputs["AO"], ra.inputs[0])
+    # Cycles: Bevel node normal vs true normal -> edges; max'ed with AO mask (EEVEE falls back to AO)
+    bv = N.new("ShaderNodeBevel"); bv.inputs["Radius"].default_value = 0.004
+    dt = N.new("ShaderNodeVectorMath"); dt.operation = "DOT_PRODUCT"; L.new(bv.outputs[0], dt.inputs[0]); gn = N.new("ShaderNodeNewGeometry"); L.new(gn.outputs["Normal"], dt.inputs[1])
+    be = N.new("ShaderNodeValToRGB"); be.color_ramp.elements[0].position = 0.97; be.color_ramp.elements[0].color=(1,1,1,1); be.color_ramp.elements[1].position = 0.999; be.color_ramp.elements[1].color=(0,0,0,1)
+    L.new(dt.outputs["Value"], be.inputs[0])
+    mxe = N.new("ShaderNodeMath"); mxe.operation = "MAXIMUM"; L.new(ra.outputs[0], mxe.inputs[0]); L.new(be.outputs[0], mxe.inputs[1]); ra = mxe
     # break the edge mask up with the texture so wear is chippy, not a uniform line
     ch = N.new("ShaderNodeMath"); ch.operation = "MULTIPLY"; L.new(ra.outputs[0], ch.inputs[0])
     sep = N.new("ShaderNodeSeparateColor"); L.new(d.outputs["Color"], sep.inputs[0])
     cr = N.new("ShaderNodeValToRGB"); cr.color_ramp.elements[0].position = 0.2; cr.color_ramp.elements[1].position = 0.5
-    L.new(sep.outputs[0], cr.inputs[0]); L.new(cr.outputs[0], ch.inputs[1])
+    nzc = N.new("ShaderNodeTexNoise"); nzc.inputs["Scale"].default_value = 25; L.new(g_.outputs["Object"], nzc.inputs["Vector"]); L.new(nzc.outputs["Fac"], cr.inputs[0]); L.new(cr.outputs[0], ch.inputs[1])
     mx = N.new("ShaderNodeMix"); mx.data_type = "RGBA"; L.new(ch.outputs[0], mx.inputs[0])
     L.new(gr.outputs[2], mx.inputs[6]); L.new(d.outputs["Color"], mx.inputs[7]); L.new(mx.outputs[2], b.inputs["Base Color"])
     rr = N.new("ShaderNodeMath"); rr.operation = "MULTIPLY"; rr.inputs[1].default_value = 0.6
-    L.new(r.outputs["Color"], rr.inputs[0])
+    rr.inputs[0].default_value = 0.8
     rm = N.new("ShaderNodeMix"); rm.data_type = "FLOAT"; rm.inputs[2].default_value = 0.42
     L.new(ch.outputs[0], rm.inputs[0]); L.new(rr.outputs[0], rm.inputs[3]); L.new(rm.outputs[0], b.inputs["Roughness"])
     b.inputs["Metallic"].default_value = metal; L.new(ch.outputs[0], b.inputs["Metallic"]) if metal else None
@@ -44,14 +56,21 @@ def pbr(name, scale, col=None, edge=None, rough_mul=1.0, metal=0.0, tex="rusty_m
     return m
 green = pbr("PaintGreen", 1.2, (0.05,0.2,0.1,1))
 orange = pbr("PaintOrange", 1.2, (0.75,0.3,0.04,1))
-steel = pbr("Steel", 1.5, tex="bare_metal", metal=1.0, rough_mul=0.9, nstr=0.5)
-gearm = pbr("GearSteel", 2.5, tex="bare_metal", metal=1.0, rough_mul=0.8, tint=(0.8,0.75,0.7,1))
-conc = pbr("Concrete", 0.45, tex="concrete", rough_mul=1.0, nstr=1.0)
+def plain_steel(name, col, rough):
+    m = bpy.data.materials.new(name); m.use_nodes = True; N = m.node_tree.nodes; Lk = m.node_tree.links; b = N["Principled BSDF"]
+    b.inputs["Base Color"].default_value = col; b.inputs["Metallic"].default_value = 1.0; b.inputs["Roughness"].default_value = rough
+    tc = N.new("ShaderNodeTexCoord"); sc_ = N.new("ShaderNodeMapping"); sc_.inputs["Scale"].default_value = (60,60,60)
+    nz = N.new("ShaderNodeTexNoise"); nz.inputs["Detail"].default_value = 8; bm = N.new("ShaderNodeBump"); bm.inputs["Strength"].default_value = 0.08; bm.inputs["Distance"].default_value = 0.002
+    Lk.new(tc.outputs["Object"], sc_.inputs[0]); Lk.new(sc_.outputs[0], nz.inputs["Vector"]); Lk.new(nz.outputs["Fac"], bm.inputs["Height"]); Lk.new(bm.outputs[0], b.inputs["Normal"])
+    return m
+steel = plain_steel("Steel", (0.62,0.62,0.65,1), 0.28)
+gearm = pbr("GearPaint", 1.2, (0.12,0.15,0.2,1))
+conc = pbr("Concrete", 0.45, tex="concrete", rough_mul=1.0, nstr=1.0, oil_=True)
 rubber = pbr("Rubber", 4, tex="rubber", rough_mul=1.0, tint=(0.25,0.25,0.25,1))
 oil = bpy.data.materials.new("Oil"); oil.use_nodes = True
 ob_ = oil.node_tree.nodes["Principled BSDF"]; ob_.inputs["Base Color"].default_value = (0.01,0.008,0.006,1); ob_.inputs["Roughness"].default_value = 0.08
 dust = bpy.data.materials.new("Dust"); dust.use_nodes = True
-db_ = dust.node_tree.nodes["Principled BSDF"]; db_.inputs["Base Color"].default_value = (0.14,0.12,0.1,1); db_.inputs["Roughness"].default_value = 1
+db_ = dust.node_tree.nodes["Principled BSDF"]; db_.inputs["Base Color"].default_value = (0.05,0.045,0.04,1); db_.inputs["Roughness"].default_value = 1
 rag = bpy.data.materials.new("Rag"); rag.use_nodes = True
 rb_ = rag.node_tree.nodes["Principled BSDF"]; rb_.inputs["Base Color"].default_value = (0.5,0.12,0.1,1); rb_.inputs["Roughness"].default_value = 0.95
 
@@ -59,8 +78,8 @@ def fin(o, m): o.data.materials.append(m); return o
 def box(name, loc, sc, m, rot=(0,0,0), bev=0):
     bpy.ops.mesh.primitive_cube_add(size=2, location=loc, rotation=rot)
     o = bpy.context.active_object; o.name = name; o.scale = sc; o.data.materials.append(m)
-    if bev:
-        b = o.modifiers.new("B","BEVEL"); b.width = bev; b.segments = 2
+    if bev or name != "Floor":
+        b = o.modifiers.new("B","BEVEL"); b.width = 0.002; b.segments = 2
     return o
 def cyl(name, loc, r, d, m, rot=(0,0,0), v=32):
     bpy.ops.mesh.primitive_cylinder_add(vertices=v, radius=r, depth=d, location=loc, rotation=rot)
@@ -109,7 +128,7 @@ def gear(teeth=28, ro=0.42, ri=0.36, th=0.1):
     pts = []
     for i in range(teeth):
         a0 = i*2*math.pi/teeth; w = 2*math.pi/teeth
-        for f, r in ((0,ri),(0.2,ro),(0.5,ro),(0.6,ri)):
+        for f, r in ((0,ri),(0.22,ro),(0.38,ro),(0.6,ri)):
             a = a0+f*w*1.0; pts.append((math.cos(a)*r, math.sin(a)*r))
     vs = [bm.verts.new((x,y,-th/2)) for x,y in pts]
     f = bm.faces.new(vs)
@@ -247,12 +266,6 @@ w1.name="DWrench"; w1.data.materials.append(steel); w1["noframe"]=1
 for k,sg in enumerate((-1,1)):
     bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.03, depth=0.012, location=(x+math.cos(z)*0.12*sg, y+math.sin(z)*0.12*sg, 0.006))
     h_ = bpy.context.active_object; h_.name="DWrenchHead%d"%k; h_.data.materials.append(steel); h_["noframe"]=1
-# oil stains: glossy flattened blobs (sit in the floor's top skin; z-fight avoided by 1 mm lift)
-for i in range(5):
-    x, y = rnd.uniform(-2.5,2.5), rnd.uniform(-1.8,1.8)
-    for j in range(4):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, location=(x+rnd.uniform(-.12,.12), y+rnd.uniform(-.12,.12), 0), scale=(rnd.uniform(.12,.3), rnd.uniform(.1,.22), 0.0015), rotation=(0,0,rnd.random()*3))
-        o = bpy.context.active_object; o.name="Oil%d_%d"%(i,j); o.data.materials.append(oil); o["noframe"]=1
 for i in range(20):  # dust drifts: very flat pale blobs
     x, y = rnd.uniform(-2.8,2.8), rnd.uniform(-2,2)
     bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, location=(x,y,0), scale=(rnd.uniform(.08,.25), rnd.uniform(.06,.2), 0.001), rotation=(0,0,rnd.random()*3))

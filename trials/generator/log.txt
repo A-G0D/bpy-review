@@ -8,3 +8,7 @@ iter7 wall 11s: scale applied+Object coords; defects: pale paint
 iter8 wall 9s: ramp flip, no effect; defects: pale paint
 iter9 wall 11s: Standard view transform; defects: overexposed
 iter10 wall 12.5s eevee (render 6.9s) / cycles 84s (render 79.8s, 64spl denoise); defects: vertical stripe paint streaks, tread-plate steel (not scratched), edge wear invisible
+iter11 EEVEE wall 12.5s: stripes remained (streaky rust diffuse/normal/rough), tan dust discs.
+iter12 EEVEE wall 17.0s: wear mask inverted -> rust everywhere; fixed streak sources (noise chip mask, flat rough, no normal on paint).
+iter13 EEVEE wall 10.3s: grain gone, paint clean, gear painted/tapered, steel shaft plain; EEVEE shows no edge wear; gear too dark.
+iter14_cycles wall 154s: clean paint, bolts now metal; edge wear still invisible even in Cycles; gear flat navy, no rust; dust discs flat.
