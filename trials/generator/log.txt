@@ -12,3 +12,4 @@ iter11 EEVEE wall 12.5s: stripes remained (streaky rust diffuse/normal/rough), t
 iter12 EEVEE wall 17.0s: wear mask inverted -> rust everywhere; fixed streak sources (noise chip mask, flat rough, no normal on paint).
 iter13 EEVEE wall 10.3s: grain gone, paint clean, gear painted/tapered, steel shaft plain; EEVEE shows no edge wear; gear too dark.
 iter14_cycles wall 154s: clean paint, bolts now metal; edge wear still invisible even in Cycles; gear flat navy, no rust; dust discs flat.
+iter15-17 EEVEE ~10-18s: vertex-colour wear bake, rust patches, top dust, floor dust, 6 Poly Haven props; iter15 grime too heavy, floor dust too heavy, props off-frame (fixed in 16/17)

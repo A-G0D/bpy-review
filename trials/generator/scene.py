@@ -25,8 +25,10 @@ def pbr(name, scale, col=None, edge=None, rough_mul=1.0, metal=0.0, tex="rusty_m
             nz = N.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 0.7; nz.inputs["Detail"].default_value = 6; nz.inputs["Roughness"].default_value = 0.6
             L.new(g_.outputs["Object"], nz.inputs["Vector"])
             rp = N.new("ShaderNodeValToRGB"); rp.color_ramp.elements[0].position = 0.60; rp.color_ramp.elements[1].position = 0.68; L.new(nz.outputs["Fac"], rp.inputs[0])
-            c2 = N.new("ShaderNodeMix"); c2.data_type = "RGBA"; c2.inputs[7].default_value = (0.02,0.018,0.015,1); L.new(rp.outputs[0], c2.inputs[0]); L.new(tm.outputs[2], c2.inputs[6]); L.new(c2.outputs[2], b.inputs["Base Color"])
-            r2 = N.new("ShaderNodeMix"); r2.data_type = "FLOAT"; r2.inputs[3].default_value = 0.15; L.new(rp.outputs[0], r2.inputs[0]); L.new(rm.outputs[0], r2.inputs[2]); L.new(r2.outputs[0], b.inputs["Roughness"])
+            c2 = N.new("ShaderNodeMix"); c2.data_type = "RGBA"; c2.inputs[7].default_value = (0.02,0.018,0.015,1); L.new(rp.outputs[0], c2.inputs[0]); L.new(tm.outputs[2], c2.inputs[6]); dz = N.new("ShaderNodeTexNoise"); dz.inputs["Scale"].default_value = 0.6; dz.inputs["Detail"].default_value = 5; L.new(g_.outputs["Object"], dz.inputs["Vector"])
+            dr = N.new("ShaderNodeValToRGB"); dr.color_ramp.elements[0].position = 0.58; dr.color_ramp.elements[1].position = 0.8; L.new(dz.outputs["Fac"], dr.inputs[0])
+            c3 = N.new("ShaderNodeMix"); c3.data_type = "RGBA"; c3.inputs[7].default_value = (0.22,0.2,0.17,1); L.new(dr.outputs[0], c3.inputs[0]); L.new(c2.outputs[2], c3.inputs[6]); L.new(c3.outputs[2], b.inputs["Base Color"])
+            r2 = N.new("ShaderNodeMix"); r2.data_type = "FLOAT"; r2.inputs[3].default_value = 0.15; L.new(rp.outputs[0], r2.inputs[0]); L.new(rm.outputs[0], r2.inputs[2]); r3 = N.new("ShaderNodeMix"); r3.data_type = "FLOAT"; r3.inputs[3].default_value = 1.0; L.new(dr.outputs[0], r3.inputs[0]); L.new(r2.outputs[0], r3.inputs[2]); L.new(r3.outputs[0], b.inputs["Roughness"])
         return m
     # painted: solid colour modulated by texture grain; rust shows only on AO-detected edges
     gr = N.new("ShaderNodeMix"); gr.data_type = "RGBA"; gr.blend_type = "MULTIPLY"; gr.inputs[0].default_value = 0.0
@@ -45,13 +47,33 @@ def pbr(name, scale, col=None, edge=None, rough_mul=1.0, metal=0.0, tex="rusty_m
     sep = N.new("ShaderNodeSeparateColor"); L.new(d.outputs["Color"], sep.inputs[0])
     cr = N.new("ShaderNodeValToRGB"); cr.color_ramp.elements[0].position = 0.2; cr.color_ramp.elements[1].position = 0.5
     nzc = N.new("ShaderNodeTexNoise"); nzc.inputs["Scale"].default_value = 25; L.new(g_.outputs["Object"], nzc.inputs["Vector"]); L.new(nzc.outputs["Fac"], cr.inputs[0]); L.new(cr.outputs[0], ch.inputs[1])
+    # large-scale rust patches, stretched in Z so they streak downward (~20% coverage)
+    rmp = N.new("ShaderNodeMapping"); rmp.inputs["Scale"].default_value = (3.0,3.0,0.6); L.new(g_.outputs["Object"], rmp.inputs[0])
+    rnz = N.new("ShaderNodeTexNoise"); rnz.inputs["Scale"].default_value = 1.5; rnz.inputs["Detail"].default_value = 5; L.new(rmp.outputs[0], rnz.inputs["Vector"])
+    rrp = N.new("ShaderNodeValToRGB"); rrp.color_ramp.elements[0].position = 0.5; rrp.color_ramp.elements[1].position = 0.6; L.new(rnz.outputs["Fac"], rrp.inputs[0])
+    rsm = N.new("ShaderNodeMath"); rsm.operation = "MAXIMUM"; L.new(ch.outputs[0], rsm.inputs[0]); L.new(rrp.outputs[0], rsm.inputs[1]); ch = rsm
     mx = N.new("ShaderNodeMix"); mx.data_type = "RGBA"; L.new(ch.outputs[0], mx.inputs[0])
-    L.new(gr.outputs[2], mx.inputs[6]); L.new(d.outputs["Color"], mx.inputs[7]); L.new(mx.outputs[2], b.inputs["Base Color"])
+    L.new(gr.outputs[2], mx.inputs[6]); L.new(d.outputs["Color"], mx.inputs[7])
+    # baked vertex mask: R = convex edges (bare steel), G = concave cavities (grime)
+    vc = N.new("ShaderNodeVertexColor"); vc.layer_name = "wear"; vs = N.new("ShaderNodeSeparateColor"); L.new(vc.outputs["Color"], vs.inputs[0])
+    ecr = N.new("ShaderNodeValToRGB"); ecr.color_ramp.elements[0].position = 0.35; ecr.color_ramp.elements[1].position = 0.6; L.new(vs.outputs[0], ecr.inputs[0])
+    enm = N.new("ShaderNodeValToRGB"); enm.color_ramp.elements[0].position = 0.35; enm.color_ramp.elements[1].position = 0.55; L.new(nzc.outputs["Fac"], enm.inputs[0])
+    em = N.new("ShaderNodeMath"); em.operation = "MULTIPLY"; L.new(ecr.outputs[0], em.inputs[0]); L.new(enm.outputs[0], em.inputs[1])
+    m1 = N.new("ShaderNodeMix"); m1.data_type = "RGBA"; m1.inputs[7].default_value = (0.6,0.6,0.63,1); L.new(em.outputs[0], m1.inputs[0]); L.new(mx.outputs[2], m1.inputs[6])
+    gm = N.new("ShaderNodeMath"); gm.operation = "MULTIPLY"; gm.inputs[1].default_value = 0.5; gcr = N.new("ShaderNodeValToRGB"); gcr.color_ramp.elements[0].position = 0.4; gcr.color_ramp.elements[1].position = 0.9; L.new(vs.outputs[1], gcr.inputs[0]); L.new(gcr.outputs[0], gm.inputs[0])
+    m2 = N.new("ShaderNodeMix"); m2.data_type = "RGBA"; m2.inputs[7].default_value = (0.015,0.013,0.01,1); L.new(gm.outputs[0], m2.inputs[0]); L.new(m1.outputs[2], m2.inputs[6])
+    nsp = N.new("ShaderNodeSeparateXYZ"); L.new(gn.outputs["Normal"], nsp.inputs[0])
+    dzr = N.new("ShaderNodeValToRGB"); dzr.color_ramp.elements[0].position = 0.7; dzr.color_ramp.elements[1].position = 0.95; L.new(nsp.outputs["Z"], dzr.inputs[0])
+    dnz = N.new("ShaderNodeTexNoise"); dnz.inputs["Scale"].default_value = 9; L.new(g_.outputs["Object"], dnz.inputs["Vector"])
+    dnr = N.new("ShaderNodeValToRGB"); dnr.color_ramp.elements[0].position = 0.3; dnr.color_ramp.elements[1].position = 0.6; L.new(dnz.outputs["Fac"], dnr.inputs[0])
+    dm_ = N.new("ShaderNodeMath"); dm_.operation = "MULTIPLY"; dm_.inputs[1].default_value = 1.0; L.new(dzr.outputs[0], dm_.inputs[0]); L.new(dnr.outputs[0], dm_.inputs[1])
+    m3 = N.new("ShaderNodeMix"); m3.data_type = "RGBA"; m3.inputs[7].default_value = (0.38,0.36,0.33,1); L.new(dm_.outputs[0], m3.inputs[0]); L.new(m2.outputs[2], m3.inputs[6]); L.new(m3.outputs[2], b.inputs["Base Color"])
     rr = N.new("ShaderNodeMath"); rr.operation = "MULTIPLY"; rr.inputs[1].default_value = 0.6
     rr.inputs[0].default_value = 0.8
     rm = N.new("ShaderNodeMix"); rm.data_type = "FLOAT"; rm.inputs[2].default_value = 0.42
-    L.new(ch.outputs[0], rm.inputs[0]); L.new(rr.outputs[0], rm.inputs[3]); L.new(rm.outputs[0], b.inputs["Roughness"])
-    b.inputs["Metallic"].default_value = metal; L.new(ch.outputs[0], b.inputs["Metallic"]) if metal else None
+    L.new(ch.outputs[0], rm.inputs[0]); L.new(rr.outputs[0], rm.inputs[3])
+    rd = N.new("ShaderNodeMix"); rd.data_type = "FLOAT"; rd.inputs[3].default_value = 0.95; L.new(dm_.outputs[0], rd.inputs[0]); L.new(rm.outputs[0], rd.inputs[2]); L.new(rd.outputs[0], b.inputs["Roughness"])
+    b.inputs["Metallic"].default_value = metal; L.new(em.outputs[0], b.inputs["Metallic"])
     b.inputs["Coat Weight"].default_value = 0.0; b.inputs["Coat Roughness"].default_value = 0.1
     return m
 green = pbr("PaintGreen", 1.2, (0.05,0.2,0.1,1))
@@ -64,7 +86,7 @@ def plain_steel(name, col, rough):
     Lk.new(tc.outputs["Object"], sc_.inputs[0]); Lk.new(sc_.outputs[0], nz.inputs["Vector"]); Lk.new(nz.outputs["Fac"], bm.inputs["Height"]); Lk.new(bm.outputs[0], b.inputs["Normal"])
     return m
 steel = plain_steel("Steel", (0.62,0.62,0.65,1), 0.28)
-gearm = pbr("GearPaint", 1.2, (0.12,0.15,0.2,1))
+gearm = pbr("GearPaint", 1.2, (0.22,0.27,0.34,1))
 conc = pbr("Concrete", 0.45, tex="concrete", rough_mul=1.0, nstr=1.0, oil_=True)
 rubber = pbr("Rubber", 4, tex="rubber", rough_mul=1.0, tint=(0.25,0.25,0.25,1))
 oil = bpy.data.materials.new("Oil"); oil.use_nodes = True
@@ -266,11 +288,44 @@ w1.name="DWrench"; w1.data.materials.append(steel); w1["noframe"]=1
 for k,sg in enumerate((-1,1)):
     bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.03, depth=0.012, location=(x+math.cos(z)*0.12*sg, y+math.sin(z)*0.12*sg, 0.006))
     h_ = bpy.context.active_object; h_.name="DWrenchHead%d"%k; h_.data.materials.append(steel); h_["noframe"]=1
-for i in range(20):  # dust drifts: very flat pale blobs
-    x, y = rnd.uniform(-2.8,2.8), rnd.uniform(-2,2)
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, location=(x,y,0), scale=(rnd.uniform(.08,.25), rnd.uniform(.06,.2), 0.001), rotation=(0,0,rnd.random()*3))
-    o = bpy.context.active_object; o.name="DDust%d"%i; o.data.materials.append(dust); o["noframe"]=1
 
+import bmesh
+def bake_wear(o):  # subdivide long edges, then store convex (R) / concave (G) edge angle in vertex colour "wear"
+    bm = bmesh.new(); bm.from_mesh(o.data)
+    for _ in range(6):
+        e = [x for x in bm.edges if x.calc_length() > 0.09]
+        if not e or len(bm.verts) > 60000: break
+        bmesh.ops.subdivide_edges(bm, edges=e, cuts=1, use_grid_fill=True)
+    bm.to_mesh(o.data); bm.free()
+    bm = bmesh.new(); bm.from_mesh(o.data); lay = bm.verts.layers.float_color.new("wear")
+    for v in bm.verts:
+        r = g = 0.0
+        for e in v.link_edges:
+            if len(e.link_faces) == 2:
+                a = e.calc_face_angle(0)
+                if a > 0.3:
+                    if e.is_convex: r = 1.0
+                    else: g = 1.0
+        v[lay] = (r, g, 0, 1)
+    for _ in range(2):  # blur
+        new = {v.index: tuple(sum(c)/(len(v.link_edges)+1) for c in zip(v[lay], *[e.other_vert(v)[lay] for e in v.link_edges])) for v in bm.verts}
+        for v in bm.verts: v[lay] = new[v.index]
+    bm.to_mesh(o.data); bm.free()
+PAINT = {green, orange, gearm}
+for o in list(bpy.context.scene.objects):
+    if o.type == "MESH" and o.data.users == 1 and o.data.materials and o.data.materials[0] in PAINT:
+        bpy.ops.object.select_all(action="DESELECT"); o.select_set(True); bpy.context.view_layer.objects.active = o
+        for md in list(o.modifiers):
+            if md.type == "BEVEL": bpy.ops.object.modifier_apply(modifier=md.name)
+        bake_wear(o)
+# CC0 Poly Haven props, pushed to the edges of the frame
+before = set(bpy.context.scene.objects)
+for pid, (px, py), rz, sc_ in (("Barrel_01",(-1.9,1.2),0.4,1.0), ("wooden_crate_01",(1.9,1.3),0.6,1.0), ("metal_toolbox",(-1.8,-1.1),2.2,1.0), ("wooden_bucket_01",(1.6,-1.2),0,1.0), ("cardboard_box_01",(-1.2,1.5),0.3,1.0), ("metal_jerrycan",(1.2,1.6),1.0,1.0)):
+    bpy.ops.import_scene.gltf(filepath="/Users/me/cad-fast/assets/models/%s/%s.gltf" % (pid, pid))
+    new = [o for o in bpy.context.scene.objects if o not in before]; before |= set(new)
+    roots = [o for o in new if o.parent is None]
+    for o in roots: o.location = (px, py, 0); o.rotation_euler[2] = rz; o.scale = (sc_,)*3
+    for o in new: o["noframe"] = 1
 for o in bpy.context.scene.objects:  # bake scale so box projection density is uniform
     if o.type == "MESH" and o.data.users == 1:
         bpy.ops.object.select_all(action="DESELECT"); o.select_set(True); bpy.context.view_layer.objects.active = o
