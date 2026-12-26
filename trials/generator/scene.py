@@ -2,7 +2,8 @@ import bpy, bmesh, math, random
 from mathutils import Vector
 random.seed(3)
 # --- materials: Poly Haven PBR, box-projected on world position (no stretching)
-TEX="/Users/me/cad-fast/assets/textures/"
+ROOT=__import__("os").path.abspath(__file__+"/../../..")
+TEX=ROOT+"/assets/textures/"
 def img(N, name, f, cs, vec, ts):
     n = N.new("ShaderNodeTexImage"); n.image = bpy.data.images.load(TEX+name+"/"+f+".jpg", check_existing=True)
     n.image.colorspace_settings.name = cs; n.projection = "BOX"; n.projection_blend = 0.2
@@ -321,7 +322,7 @@ for o in list(bpy.context.scene.objects):
 # CC0 Poly Haven props, pushed to the edges of the frame
 before = set(bpy.context.scene.objects)
 for pid, (px, py), rz, sc_ in (("Barrel_01",(-1.9,1.2),0.4,1.0), ("wooden_crate_01",(1.9,1.3),0.6,1.0), ("metal_toolbox",(-1.8,-1.1),2.2,1.0), ("wooden_bucket_01",(1.6,-1.2),0,1.0), ("cardboard_box_01",(-1.2,1.5),0.3,1.0), ("metal_jerrycan",(1.2,1.6),1.0,1.0)):
-    bpy.ops.import_scene.gltf(filepath="/Users/me/cad-fast/assets/models/%s/%s.gltf" % (pid, pid))
+    bpy.ops.import_scene.gltf(filepath=ROOT+"/assets/models/%s/%s.gltf" % (pid, pid))
     new = [o for o in bpy.context.scene.objects if o not in before]; before |= set(new)
     roots = [o for o in new if o.parent is None]
     for o in roots: o.location = (px, py, 0); o.rotation_euler[2] = rz; o.scale = (sc_,)*3
